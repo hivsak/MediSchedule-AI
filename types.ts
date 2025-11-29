@@ -45,3 +45,10 @@ export interface ScheduleConfig {
   month: number; // 0-11
   customHolidays: Holiday[]; // Array of Holiday objects
 }
+
+export type UserRole = 'admin' | 'user';
+
+export interface User {
+  username: string;
+  role: UserRole;
+}

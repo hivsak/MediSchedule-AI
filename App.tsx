@@ -1,18 +1,20 @@
 
 import React, { useState, useEffect } from 'react';
-import { Doctor, DailySchedule, ScheduleConfig } from './types';
+import { Doctor, DailySchedule, ScheduleConfig, User } from './types';
 import DoctorManager from './components/DoctorManager';
 import ConfigPanel from './components/ConfigPanel';
 import ScheduleTable from './components/ScheduleTable';
+import Login from './components/Login';
 import { generateScheduleWithGemini } from './services/geminiService';
 import { exportToPDF, exportToDocx } from './utils/exportUtils';
 import { getDaysInMonth, isWeekend, format } from 'date-fns';
-import { Sparkles, FileText, Download, Activity, CalendarDays, Users, LayoutDashboard, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Sparkles, FileText, Download, Activity, CalendarDays, Users, LayoutDashboard, ChevronLeft, ChevronRight, LogOut } from 'lucide-react';
 import { th } from 'date-fns/locale';
 
 type View = 'schedule' | 'doctors' | 'holidays';
 
 const App: React.FC = () => {
+  const [user, setUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<View>('schedule');
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [config, setConfig] = useState<ScheduleConfig>({
@@ -62,6 +64,9 @@ const App: React.FC = () => {
   }, [config.year, config.month, config.customHolidays]);
 
   const updateSchedule = (date: string, shift: 'morning' | 'afternoon' | 'night', type: 'icu' | 'general', doctorId: string) => {
+    // Only Admin can update
+    if (user?.role !== 'admin') return;
+
     setSchedule(prev => prev.map(day => {
       if (day.date === date) {
         const newShifts = { ...day.shifts };
@@ -98,6 +103,9 @@ const App: React.FC = () => {
   };
 
   const handleGenerate = async () => {
+    // Only Admin
+    if (user?.role !== 'admin') return;
+
     if (doctors.filter(d => d.active).length < 2) {
       alert("กรุณาเพิ่มรายชื่อแพทย์ (Active) อย่างน้อย 2 ท่าน");
       return;
@@ -168,8 +176,22 @@ const App: React.FC = () => {
     setConfig({ ...config, month: newMonth, year: newYear });
   };
 
+  const handleLogin = (u: User) => {
+    setUser(u);
+    setCurrentView('schedule'); // Always start at schedule
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+  };
+
+  if (!user) {
+    return <Login onLogin={handleLogin} />;
+  }
+
   const monthName = format(new Date(config.year, config.month), 'MMMM', { locale: th });
   const buddhistYear = config.year + 543;
+  const isAdmin = user.role === 'admin';
 
   return (
     <div className="min-h-screen bg-gray-50 font-sarabun text-slate-900 pb-20 md:pb-0">
@@ -187,27 +209,41 @@ const App: React.FC = () => {
              </div>
            </div>
 
-           {/* View Switcher (Desktop) */}
-           <nav className="hidden md:flex bg-gray-100 p-1 rounded-lg">
-              <button 
-                onClick={() => setCurrentView('schedule')}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${currentView === 'schedule' ? 'bg-white text-medical-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                ตารางเวร
-              </button>
-              <button 
-                onClick={() => setCurrentView('doctors')}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${currentView === 'doctors' ? 'bg-white text-medical-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                รายชื่อแพทย์
-              </button>
-              <button 
-                onClick={() => setCurrentView('holidays')}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${currentView === 'holidays' ? 'bg-white text-medical-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                ตั้งค่าวันหยุด
-              </button>
-           </nav>
+           <div className="flex items-center gap-4">
+             {/* View Switcher (Desktop) - Only show extended tabs if Admin */}
+             {isAdmin && (
+               <nav className="hidden md:flex bg-gray-100 p-1 rounded-lg">
+                  <button 
+                    onClick={() => setCurrentView('schedule')}
+                    className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${currentView === 'schedule' ? 'bg-white text-medical-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                  >
+                    ตารางเวร
+                  </button>
+                  <button 
+                    onClick={() => setCurrentView('doctors')}
+                    className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${currentView === 'doctors' ? 'bg-white text-medical-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                  >
+                    รายชื่อแพทย์
+                  </button>
+                  <button 
+                    onClick={() => setCurrentView('holidays')}
+                    className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${currentView === 'holidays' ? 'bg-white text-medical-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                  >
+                    ตั้งค่าวันหยุด
+                  </button>
+               </nav>
+             )}
+
+             <div className="flex items-center gap-2 pl-4 border-l border-gray-200">
+               <div className="hidden md:block text-right">
+                 <div className="text-sm font-bold text-gray-800">{user.username}</div>
+                 <div className="text-[10px] text-gray-500 capitalize">{user.role}</div>
+               </div>
+               <button onClick={handleLogout} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-full transition" title="ออกจากระบบ">
+                 <LogOut size={20} />
+               </button>
+             </div>
+           </div>
         </div>
       </header>
 
@@ -228,15 +264,22 @@ const App: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-center md:justify-end">
-                <button
-                  onClick={handleGenerate}
-                  disabled={isGenerating}
-                  className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-medical-600 to-medical-500 text-white rounded-lg hover:from-medical-700 hover:to-medical-600 transition shadow-sm disabled:opacity-70 text-sm font-semibold"
-                >
-                  <Sparkles size={16} className={isGenerating ? "animate-spin" : ""} />
-                  {isGenerating ? 'กำลังสร้าง...' : 'สร้างตาราง (AI)'}
-                </button>
-                <div className="h-8 w-px bg-gray-300 hidden md:block mx-2"></div>
+                {/* Generate AI Button - ADMIN ONLY */}
+                {isAdmin && (
+                  <>
+                    <button
+                      onClick={handleGenerate}
+                      disabled={isGenerating}
+                      className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-medical-600 to-medical-500 text-white rounded-lg hover:from-medical-700 hover:to-medical-600 transition shadow-sm disabled:opacity-70 text-sm font-semibold"
+                    >
+                      <Sparkles size={16} className={isGenerating ? "animate-spin" : ""} />
+                      {isGenerating ? 'กำลังสร้าง...' : 'สร้างตาราง (AI)'}
+                    </button>
+                    <div className="h-8 w-px bg-gray-300 hidden md:block mx-2"></div>
+                  </>
+                )}
+                
+                {/* Export Buttons - EVERYONE */}
                 <button
                   onClick={handleExportPDF}
                   disabled={isExporting}
@@ -258,11 +301,12 @@ const App: React.FC = () => {
               schedule={schedule} 
               doctors={doctors} 
               updateSchedule={updateSchedule} 
+              readOnly={!isAdmin}
             />
           </div>
         )}
 
-        {currentView === 'doctors' && (
+        {currentView === 'doctors' && isAdmin && (
           <DoctorManager 
             doctors={doctors} 
             setDoctors={setDoctors} 
@@ -270,7 +314,7 @@ const App: React.FC = () => {
           />
         )}
 
-        {currentView === 'holidays' && (
+        {currentView === 'holidays' && isAdmin && (
           <ConfigPanel 
             config={config} 
             setConfig={setConfig} 
@@ -279,30 +323,32 @@ const App: React.FC = () => {
 
       </main>
 
-      {/* Mobile Navigation Bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 md:hidden flex justify-around p-2 z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-        <button 
-          onClick={() => setCurrentView('schedule')}
-          className={`flex flex-col items-center p-2 rounded-lg ${currentView === 'schedule' ? 'text-medical-600' : 'text-gray-400'}`}
-        >
-          <LayoutDashboard size={20} />
-          <span className="text-[10px] mt-1 font-medium">ตารางเวร</span>
-        </button>
-        <button 
-           onClick={() => setCurrentView('doctors')}
-           className={`flex flex-col items-center p-2 rounded-lg ${currentView === 'doctors' ? 'text-medical-600' : 'text-gray-400'}`}
-        >
-          <Users size={20} />
-          <span className="text-[10px] mt-1 font-medium">แพทย์</span>
-        </button>
-        <button 
-           onClick={() => setCurrentView('holidays')}
-           className={`flex flex-col items-center p-2 rounded-lg ${currentView === 'holidays' ? 'text-medical-600' : 'text-gray-400'}`}
-        >
-          <CalendarDays size={20} />
-          <span className="text-[10px] mt-1 font-medium">วันหยุด</span>
-        </button>
-      </div>
+      {/* Mobile Navigation Bar (Admin Only) */}
+      {isAdmin && (
+        <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 md:hidden flex justify-around p-2 z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+          <button 
+            onClick={() => setCurrentView('schedule')}
+            className={`flex flex-col items-center p-2 rounded-lg ${currentView === 'schedule' ? 'text-medical-600' : 'text-gray-400'}`}
+          >
+            <LayoutDashboard size={20} />
+            <span className="text-[10px] mt-1 font-medium">ตารางเวร</span>
+          </button>
+          <button 
+             onClick={() => setCurrentView('doctors')}
+             className={`flex flex-col items-center p-2 rounded-lg ${currentView === 'doctors' ? 'text-medical-600' : 'text-gray-400'}`}
+          >
+            <Users size={20} />
+            <span className="text-[10px] mt-1 font-medium">แพทย์</span>
+          </button>
+          <button 
+             onClick={() => setCurrentView('holidays')}
+             className={`flex flex-col items-center p-2 rounded-lg ${currentView === 'holidays' ? 'text-medical-600' : 'text-gray-400'}`}
+          >
+            <CalendarDays size={20} />
+            <span className="text-[10px] mt-1 font-medium">วันหยุด</span>
+          </button>
+        </div>
+      )}
 
     </div>
   );

@@ -8,9 +8,10 @@ interface Props {
   schedule: DailySchedule[];
   doctors: Doctor[];
   updateSchedule: (date: string, shift: 'morning' | 'afternoon' | 'night', type: 'icu' | 'general', doctorId: string) => void;
+  readOnly?: boolean;
 }
 
-const ScheduleTable: React.FC<Props> = ({ schedule, doctors, updateSchedule }) => {
+const ScheduleTable: React.FC<Props> = ({ schedule, doctors, updateSchedule, readOnly = false }) => {
   
   const getDoctorStyle = (id: string | null) => {
     if (!id) return {};
@@ -31,6 +32,23 @@ const ScheduleTable: React.FC<Props> = ({ schedule, doctors, updateSchedule }) =
     onChange: (val: string) => void,
     date: string
   }) => {
+    
+    // READ ONLY MODE: Show static div
+    if (readOnly) {
+       const doc = doctors.find(d => d.id === value);
+       if (!doc) return <div className="h-full w-full py-2 bg-gray-50 rounded flex items-center justify-center text-gray-300 text-xs">-</div>;
+       
+       return (
+         <div 
+           className="w-full text-sm p-2 rounded font-medium text-center truncate"
+           style={{ backgroundColor: doc.color, color: '#1f2937' }}
+         >
+           {doc.name}
+         </div>
+       );
+    }
+
+    // EDIT MODE: Show Select
     // Show only ACTIVE doctors who are NOT UNAVAILABLE on this specific date
     const availableDoctors = doctors.filter(d => d.active && !d.unavailableDates?.includes(date));
     const style = getDoctorStyle(value);
