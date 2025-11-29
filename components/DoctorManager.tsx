@@ -11,6 +11,21 @@ interface Props {
   config: ScheduleConfig;
 }
 
+const DOCTOR_COLORS = [
+  '#FFADAD', // Pastel Red
+  '#FFD6A5', // Pastel Orange
+  '#FDFFB6', // Pastel Yellow
+  '#CAFFBF', // Pastel Green
+  '#9BF6FF', // Pastel Cyan
+  '#A0C4FF', // Pastel Blue
+  '#BDB2FF', // Pastel Purple
+  '#FFC6FF', // Pastel Pink
+  '#E5E5E5', // Light Gray
+  '#F0E68C', // Khaki
+  '#E6E6FA', // Lavender
+  '#FFF0F5', // Lavender Blush
+];
+
 const DoctorManager: React.FC<Props> = ({ doctors, setDoctors, config }) => {
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
@@ -20,12 +35,17 @@ const DoctorManager: React.FC<Props> = ({ doctors, setDoctors, config }) => {
   const addDoctor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
+    
+    // Assign color based on existing count to cycle through palette
+    const color = DOCTOR_COLORS[doctors.length % DOCTOR_COLORS.length];
+    
     const newDoc: Doctor = {
       id: crypto.randomUUID(),
       name: newName,
       phone: newPhone,
       unavailableDates: [],
-      active: true // Default to active
+      active: true, // Default to active
+      color: color
     };
     setDoctors([...doctors, newDoc]);
     setNewName('');
@@ -164,8 +184,17 @@ const DoctorManager: React.FC<Props> = ({ doctors, setDoctors, config }) => {
                          </button>
                       </td>
                       <td className={`p-4 font-medium ${doc.active ? 'text-gray-800' : 'text-gray-400 line-through decoration-gray-300'}`}>
-                        {doc.name}
-                        {!doc.active && <span className="ml-2 text-xs font-normal text-gray-400 no-underline">(Inactive)</span>}
+                        <div className="flex items-center gap-3">
+                           <div 
+                              className="w-4 h-4 rounded-full border border-gray-200 shadow-sm flex-shrink-0" 
+                              style={{ backgroundColor: doc.color || '#eee' }} 
+                              title={`Color code: ${doc.color}`}
+                           ></div>
+                           <span>
+                             {doc.name}
+                             {!doc.active && <span className="ml-2 text-xs font-normal text-gray-400 no-underline">(Inactive)</span>}
+                           </span>
+                        </div>
                       </td>
                       <td className={`p-4 font-mono text-sm ${doc.active ? 'text-gray-600' : 'text-gray-400'}`}>
                         {doc.phone || '-'}

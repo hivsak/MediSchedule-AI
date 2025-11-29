@@ -5,6 +5,7 @@ export interface Doctor {
   phone: string;
   unavailableDates: string[]; // ISO dates YYYY-MM-DD
   active: boolean;
+  color: string;
 }
 
 export type ShiftPeriod = 'morning' | 'afternoon' | 'night';

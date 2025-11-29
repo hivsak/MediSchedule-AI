@@ -41,12 +41,6 @@ const getDocName = (id: string | null, doctors: Doctor[]) => {
   return doc ? doc.name : '-';
 };
 
-const getDocPhone = (id: string | null, doctors: Doctor[]) => {
-  if (!id) return '';
-  const doc = doctors.find(d => d.id === id);
-  return doc ? `(${doc.phone})` : '';
-};
-
 // Helper to convert buffer to base64 for jsPDF
 const arrayBufferToBase64 = (buffer: ArrayBuffer) => {
   let binary = '';
@@ -58,8 +52,17 @@ const arrayBufferToBase64 = (buffer: ArrayBuffer) => {
   return window.btoa(binary);
 };
 
+const hexToRgb = (hex: string): [number, number, number] | null => {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  return result ? [
+    parseInt(result[1], 16),
+    parseInt(result[2], 16),
+    parseInt(result[3], 16)
+  ] : null;
+};
+
 export const exportToPDF = async (schedule: DailySchedule[], doctors: Doctor[], config: ScheduleConfig) => {
-  // A4 Portrait: 210mm x 297mm
+  // A4 Portrait
   const doc = new jsPDF('p', 'mm', 'a4'); 
   
   const buddhistYear = config.year + 543;
@@ -67,83 +70,121 @@ export const exportToPDF = async (schedule: DailySchedule[], doctors: Doctor[], 
   const fullTitle = `ตารางเวรแพทย์อายุรกรรม ประจำเดือน ${monthName} พ.ศ. ${buddhistYear}`;
 
   try {
-    // 1. Fetch Thai Font (Sarabun) - Use Direct TTF Link from Google Fonts
-    // WOFF files often fail with jsPDF. TTF is required.
-    const fontUrl = "https://fonts.gstatic.com/s/sarabun/v13/DtVjJx26TKEr37c9aAFJn2QN.ttf";
-    const fontRes = await fetch(fontUrl);
-    if (!fontRes.ok) throw new Error("Failed to load font");
-    const fontBuffer = await fontRes.arrayBuffer();
-    const fontBase64 = arrayBufferToBase64(fontBuffer);
+    // Correct URLs for Sarabun Font (Raw GitHub is reliable for direct TTF access)
+    const fontUrlRegular = "https://raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Regular.ttf";
+    const fontUrlBold = "https://raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Bold.ttf";
+    
+    const [resRegular, resBold] = await Promise.all([
+      fetch(fontUrlRegular),
+      fetch(fontUrlBold)
+    ]);
 
-    // 2. Add Font to VFS
-    doc.addFileToVFS("Sarabun-Regular.ttf", fontBase64);
+    if (!resRegular.ok || !resBold.ok) throw new Error("Failed to load fonts from server");
+
+    const [bufRegular, bufBold] = await Promise.all([
+      resRegular.arrayBuffer(),
+      resBold.arrayBuffer()
+    ]);
+
+    doc.addFileToVFS("Sarabun-Regular.ttf", arrayBufferToBase64(bufRegular));
     doc.addFont("Sarabun-Regular.ttf", "Sarabun", "normal");
-    doc.setFont("Sarabun");
+    
+    doc.addFileToVFS("Sarabun-Bold.ttf", arrayBufferToBase64(bufBold));
+    doc.addFont("Sarabun-Bold.ttf", "Sarabun", "bold");
+
+    doc.setFont("Sarabun", "normal");
   } catch (e) {
-    console.error("Font loading failed, falling back to standard font (Thai may not render)", e);
+    console.error("Font loading failed", e);
+    alert("ไม่สามารถโหลดฟอนต์ภาษาไทยได้ (อาจเกิดจากปัญหาเครือข่าย) ระบบจะใช้ฟอนต์มาตรฐานซึ่งอาจทำให้อักษรไทยแสดงผลไม่ถูกต้อง");
   }
   
-  doc.setFontSize(16);
-  doc.text(fullTitle, 105, 12, { align: 'center' }); // Centered title
+  doc.setFontSize(14);
+  doc.setFont("Sarabun", "bold");
+  doc.text(fullTitle, 105, 15, { align: 'center' }); // Centered title
 
-  const tableData = schedule.map(day => {
-    let dateStr = format(new Date(day.date), 'd MMM\n(EEE)', { locale: th });
-    if (day.holidayName) {
-      dateStr += `\n${day.holidayName}`;
-    }
+  // Calculate width for equal columns
+  // A4 Width = 210mm. Left margin 10, Right 10. Usable = 190mm.
+  // 7 columns (Date + 3 Gen + 3 ICU)
+  const colWidth = 190 / 7;
+
+  // Prepare Body Data with Styles (Colors)
+  const tableBody = schedule.map(day => {
+    // Match Word format: Date and Month only (e.g. 1 ม.ค.)
+    // Removed day name (e.g., (จ)) as requested
+    let dateStr = format(new Date(day.date), 'd MMM', { locale: th });
     
-    // Structure: Date | Gen-Morn | Gen-Aft | Gen-Night | ICU-Morn | ICU-Aft | ICU-Night
-    const row = [
-      dateStr,
-      // General Ward
-      day.shifts.morning ? `${getDocName(day.shifts.morning.general, doctors)}\n${getDocPhone(day.shifts.morning.general, doctors)}` : '-',
-      `${getDocName(day.shifts.afternoon.general, doctors)}\n${getDocPhone(day.shifts.afternoon.general, doctors)}`,
-      `${getDocName(day.shifts.night.general, doctors)}\n${getDocPhone(day.shifts.night.general, doctors)}`,
-      // ICU Ward
-      day.shifts.morning ? `${getDocName(day.shifts.morning.icu, doctors)}\n${getDocPhone(day.shifts.morning.icu, doctors)}` : '-',
-      `${getDocName(day.shifts.afternoon.icu, doctors)}\n${getDocPhone(day.shifts.afternoon.icu, doctors)}`,
-      `${getDocName(day.shifts.night.icu, doctors)}\n${getDocPhone(day.shifts.night.icu, doctors)}`,
-    ];
-    return row;
-  });
+    if (day.holidayName) {
+      // Truncate holiday name similar to Word
+      dateStr += `\n(${day.holidayName.substring(0, 10)}..)`;
+    }
 
-  // Calculate Column Widths for Portrait
-  // A4 Width = 210mm. 
-  // Margins = 7mm left + 7mm right = 14mm total.
-  // Printable width = 196mm.
-  // 7 Columns. 196 / 7 = 28mm exactly.
-  const colWidth = 28;
+    const isHoliday = day.isHoliday;
+    
+    // Helper to create a cell object with specific background color
+    const createCell = (docId: string | null) => {
+      if (!docId) return { content: '-', styles: { fillColor: [255, 255, 255] } };
+      
+      const doctor = doctors.find(d => d.id === docId);
+      if (!doctor) return { content: '-', styles: { fillColor: [255, 255, 255] } };
+
+      const rgb = hexToRgb(doctor.color);
+      return {
+        content: doctor.name, // Name only, no phone
+        styles: {
+          fillColor: rgb || [255, 255, 255],
+          textColor: [50, 50, 50],
+          fontStyle: 'normal'
+        }
+      };
+    };
+
+    return [
+      { 
+        content: dateStr, 
+        styles: { 
+          fillColor: isHoliday ? [254, 242, 242] : [255, 255, 255], // Red-50 if holiday
+          textColor: isHoliday ? [185, 28, 28] : [0, 0, 0],
+          fontStyle: isHoliday ? 'bold' : 'normal',
+          valign: 'middle',
+          halign: 'center'
+        } 
+      },
+      createCell(day.shifts.morning?.general),
+      createCell(day.shifts.afternoon.general),
+      createCell(day.shifts.night.general),
+      createCell(day.shifts.morning?.icu),
+      createCell(day.shifts.afternoon.icu),
+      createCell(day.shifts.night.icu),
+    ];
+  });
 
   autoTable(doc, {
     head: [
       [
-        { content: 'วันที่', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } }, 
-        { content: 'สามัญ / นอกแผนก / Stroke', colSpan: 3, styles: { halign: 'center', fillColor: [127, 149, 209] } }, // #7F95D1
-        { content: 'ICU / CCU STEMI', colSpan: 3, styles: { halign: 'center', fillColor: [240, 114, 92] } } // #F0725C
+        { content: 'วันที่', rowSpan: 2, styles: { valign: 'middle', halign: 'center', fillColor: [31, 41, 55], textColor: 255 } }, // Dark Gray #1F2937
+        { content: 'สามัญ / นอกแผนก', colSpan: 3, styles: { halign: 'center', fillColor: [127, 149, 209], textColor: 255 } }, // #7F95D1
+        { content: 'ICU / CCU', colSpan: 3, styles: { halign: 'center', fillColor: [240, 114, 92], textColor: 255 } } // #F0725C
       ],
       [
-        'เช้า\n8.30-16.30', 'บ่าย\n16.30-0.30', 'ดึก\n0.30-8.30',
-        'เช้า\n8.30-16.30', 'บ่าย\n16.30-0.30', 'ดึก\n0.30-8.30'
+        'เช้า', 'บ่าย', 'ดึก',
+        'เช้า', 'บ่าย', 'ดึก'
       ]
     ],
-    body: tableData,
-    startY: 16,
-    margin: { left: 7, right: 7 }, // Tight margins for Portrait
+    body: tableBody,
+    startY: 20,
+    margin: { top: 20, left: 10, right: 10, bottom: 10 },
+    theme: 'grid',
     styles: { 
-      fontSize: 10, // Adjusted to fit content better in single page
-      font: 'Sarabun', 
-      cellPadding: 1,
+      font: 'Sarabun', // Strictly apply Thai font
+      fontSize: 10, 
+      cellPadding: 2,
       valign: 'middle',
       halign: 'center',
       lineWidth: 0.1,
-      overflow: 'linebreak'
+      lineColor: [200, 200, 200],
+      textColor: [0, 0, 0]
     },
-    headStyles: {
-      fontSize: 11,
-      fontStyle: 'bold',
-      textColor: 255
-    },
-    // Enforce Equal Widths
+    // Enforce equal column width for all 7 columns
     columnStyles: {
       0: { cellWidth: colWidth },
       1: { cellWidth: colWidth },
@@ -153,15 +194,18 @@ export const exportToPDF = async (schedule: DailySchedule[], doctors: Doctor[], 
       5: { cellWidth: colWidth },
       6: { cellWidth: colWidth },
     },
-    theme: 'grid',
-    didParseCell: (data: any) => {
-       if (data.section === 'body') {
-         const day = schedule[data.row.index];
-         if (day.isHoliday) {
-            data.cell.styles.fillColor = [254, 242, 242]; // red-50
-            data.cell.styles.textColor = [185, 28, 28]; // red-700
-         }
-       }
+    headStyles: {
+      font: 'Sarabun', 
+      fontStyle: 'bold',
+      lineWidth: 0.1,
+      lineColor: [200, 200, 200]
+    },
+    // Customize the sub-header row (index 1) to be gray like Word
+    willDrawCell: (data) => {
+      if (data.section === 'head' && data.row.index === 1) {
+        doc.setFillColor(243, 244, 246); // Gray-100
+        doc.setTextColor(0, 0, 0);
+      }
     }
   });
 
@@ -174,8 +218,6 @@ export const exportToDocx = async (schedule: DailySchedule[], doctors: Doctor[],
   const fullTitle = `ตารางเวรแพทย์อายุรกรรม ประจำเดือน ${monthName} พ.ศ. ${buddhistYear}`;
   
   const FONT_NAME = "TH SarabunPSK";
-  // User requested ~14pt. 
-  // 14pt = 28 half-points.
   const FONT_SIZE_PT = 14;
   const FONT_SIZE_HALF_PT = FONT_SIZE_PT * 2; 
 
@@ -241,13 +283,15 @@ export const exportToDocx = async (schedule: DailySchedule[], doctors: Doctor[],
       dateStr += `\n(${day.holidayName.substring(0, 10)}..)`; // Truncate holiday name if too long
     }
     const isHoliday = day.isHoliday;
-    const color = isHoliday ? "FEF2F2" : "FFFFFF"; // Red-50 or White
+    const defaultRowColor = isHoliday ? "FEF2F2" : "FFFFFF"; // Red-50 or White
 
     // Helper for doctor cell
     const createDocCell = (id: string | null) => {
        const doc = doctors.find(d => d.id === id);
        
+       let cellColor = defaultRowColor;
        const paragraphs = [];
+
        if (!id || !doc) {
          paragraphs.push(new Paragraph({ 
              children: [new TextRun({ text: '-', font: FONT_NAME, size: FONT_SIZE_HALF_PT })],
@@ -258,18 +302,15 @@ export const exportToDocx = async (schedule: DailySchedule[], doctors: Doctor[],
              children: [new TextRun({ text: doc.name, font: FONT_NAME, size: FONT_SIZE_HALF_PT })],
              alignment: AlignmentType.CENTER
          }));
-         // Add phone in smaller text
-         if (doc.phone) {
-            paragraphs.push(new Paragraph({ 
-                children: [new TextRun({ text: `(${doc.phone})`, font: FONT_NAME, size: FONT_SIZE_HALF_PT - 4, color: "666666" })],
-                alignment: AlignmentType.CENTER
-            }));
+         
+         if (doc.color) {
+            cellColor = doc.color.replace('#', '');
          }
        }
 
        return new TableCell({
          children: paragraphs,
-         shading: { fill: color, type: ShadingType.CLEAR },
+         shading: { fill: cellColor, type: ShadingType.CLEAR },
          verticalAlign: VerticalAlign.CENTER,
          margins: { top: 40, bottom: 40, left: 40, right: 40 }
        });
@@ -281,7 +322,7 @@ export const exportToDocx = async (schedule: DailySchedule[], doctors: Doctor[],
           children: [new TextRun({ text: dateStr, font: FONT_NAME, size: FONT_SIZE_HALF_PT, bold: isHoliday })],
           alignment: AlignmentType.CENTER 
       })],
-      shading: { fill: color, type: ShadingType.CLEAR },
+      shading: { fill: defaultRowColor, type: ShadingType.CLEAR },
       verticalAlign: VerticalAlign.CENTER,
       margins: { top: 40, bottom: 40, left: 40, right: 40 }
     });
@@ -304,10 +345,6 @@ export const exportToDocx = async (schedule: DailySchedule[], doctors: Doctor[],
   });
 
   // Calculate total width for A4 Portrait with Narrow Margins (0.5 inch / 1.27 cm)
-  // Page Width: 11906 DXA
-  // Left/Right Margin: 720 DXA each -> 1440 DXA total.
-  // Content Width: 10466 DXA.
-  // 7 Columns -> 1495 DXA per column.
   const COL_WIDTH = 1495;
 
   const doc = new Document({

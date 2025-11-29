@@ -10,16 +10,6 @@ interface Props {
   updateSchedule: (date: string, shift: 'morning' | 'afternoon' | 'night', type: 'icu' | 'general', doctorId: string) => void;
 }
 
-// Generate consistent pastel colors from string
-const stringToColor = (str: string) => {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h = Math.abs(hash % 360);
-  return `hsl(${h}, 70%, 85%)`; // Pastel HSL
-};
-
 const ScheduleTable: React.FC<Props> = ({ schedule, doctors, updateSchedule }) => {
   
   const getDoctorStyle = (id: string | null) => {
@@ -27,7 +17,7 @@ const ScheduleTable: React.FC<Props> = ({ schedule, doctors, updateSchedule }) =
     const doctor = doctors.find(d => d.id === id);
     if (!doctor) return {};
     return {
-      backgroundColor: stringToColor(doctor.name),
+      backgroundColor: doctor.color || '#e5e7eb',
       color: '#1f2937' // dark gray text
     };
   };
@@ -54,13 +44,13 @@ const ScheduleTable: React.FC<Props> = ({ schedule, doctors, updateSchedule }) =
       >
         <option value="" style={{ backgroundColor: 'white' }}>-</option>
         {availableDoctors.map(d => (
-          <option key={d.id} value={d.id} style={{ backgroundColor: 'white' }}>{d.name}</option>
+          <option key={d.id} value={d.id} style={{ backgroundColor: d.color }}>{d.name}</option>
         ))}
         {/* Handle case where currently selected doctor is now inactive or unavailable (show them as disabled option so value isn't lost) */}
         {value && !availableDoctors.find(d => d.id === value) && (
              (() => {
                  const hiddenDoc = doctors.find(d => d.id === value);
-                 return hiddenDoc ? <option value={hiddenDoc.id} disabled>({hiddenDoc.name} - {hiddenDoc.active ? 'Unavailable' : 'Inactive'})</option> : null;
+                 return hiddenDoc ? <option value={hiddenDoc.id} disabled style={{ backgroundColor: hiddenDoc.color }}>({hiddenDoc.name})</option> : null;
              })()
         )}
       </select>
